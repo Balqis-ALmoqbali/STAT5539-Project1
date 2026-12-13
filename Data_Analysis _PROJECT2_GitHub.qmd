@@ -1,0 +1,1022 @@
+---
+title: "Data Analysis Project 2"
+author: "Abrar Al Shuaili, Balqis Al Moqbali "
+format:
+  html:
+    embed-resources: true
+editor: visual
+---
+
+# Introduction
+
+This project aims to explore the factors that are related to the obesity level, such as age, gender, family history of overweight, eating habits and physical activity, using the Obesity dataset.
+
+# Research Question
+
+The question we want to answer in this project:
+
+- Which personal factors, eating habits and physical condition variables are related to a person's obesity level, and can they be used to predict it?
+
+We are going to use two ordinal models to answer this question, the proportional odds model and the partial proportional odds model, then we will compare the two models to see which one is better.
+
+# Data set description
+
+## Data Source
+
+We got the data from UC Irvine Machine Learning Repository.
+
+- <https://archive.ics.uci.edu/dataset/544/estimation+of+obesity+levels+based+on+eating+habits+and+physical+condition> (The data set did not have any analysis in the official UC Irvine Machine Learning Repository website and was approved by Dr. Iman)
+
+The data set contains information about the eating habits, physical condition and weight status of people from Mexico, Peru and Colombia, aged 14 to 61. It has **2111 rows (observations)** and **17 variables**:
+
+- **Gender** – Male or Female
+- **Age** – age in years
+- **Height** – height in metres
+- **Weight** – weight in kilograms
+- **family_history_with_overweight** – whether a family member has been overweight (yes/no)
+- **FAVC** – frequent consumption of high-calorie food (yes/no)
+- **FCVC** – frequency of vegetable consumption (1–3)
+- **NCP** – number of main meals per day (1–4)
+- **CAEC** – eating between meals (no, Sometimes, Frequently, Always)
+- **SMOKE** – smoker (yes/no)
+- **CH2O** – daily water consumption (1–3)
+- **SCC** – monitors calorie intake (yes/no)
+- **FAF** – physical activity frequency (0–3)
+- **TUE** – time using technology devices (0–2)
+- **CALC** – alcohol consumption (no, Sometimes, Frequently, Always)
+- **MTRANS** – main transportation used (Public_Transportation, Automobile, Walking, Motorbike, Bike)
+- **NObeyesdad** – obesity level (target variable, 7 categories: Insufficient_Weight, Normal_Weight, Overweight_Level_I, Overweight_Level_II, Obesity_Type_I, Obesity_Type_II, Obesity_Type_III).
+
+The dataset contains **numerical variables** (Age, Height, Weight, FCVC, NCP, CH2O, FAF, TUE) and **categorical variables** (Gender, family_history_with_overweight, FAVC, CAEC, SMOKE, SCC, CALC, MTRANS, NObeyesdad).
+
+```{r load-original}
+obesity <- read.csv("ObesityDataSet_raw_and_data_sinthetic.csv",
+                    stringsAsFactors = FALSE)
+dim(obesity)
+```
+
+The manipulated copy (`obesity_manip`) contains artificial errors that we added on purpose. It is **not genuine data**. The original data (`obesity`) was never changed and is going to be used to answer the research question.
+
+## The reason for creating a manipulated copy
+
+The original dataset has no missing values and no data-entry errors, so there is nothing much to clean. To practice data cleaning, we made a copy of the dataset and added three common data problems to it by hand. We recorded every change (cell, original value, new value), so the manipulation is fully documented and can be reproduced.
+
+## What we added and why
+
+**1. Missing values (10 cells).** We deleted 10 values: Age (3), Height (3), Weight (2), FCVC (1) and CAEC (1).\
+*Why:* Real datasets often have missing values, for example when a participant skips a question.
+
+**2. Outliers (3 values).** We replaced one value in each of three variables with impossible values: Age = 190, Height = 0.45 m and Weight = 760 kg.\
+*Why:* These values are impossible, so they represent data-entry errors, and they allow us to practice detecting and treating outliers.
+
+**3. Inconsistent category labels (5 cells).** We changed the spelling of some labels: in Gender, some 'Female' became 'FEMALE', and 'Male' became 'male' and 'm'; in CAEC, 'Sometimes' became 'Some times' and 'SOMETIMES'.\
+*Why:* Typing errors like different capital letters, spaces or abbreviations make the same category appear as several different categories.
+
+```{r load-manip}
+obesity_manip <- read.csv("ObesityDataSet_MAINIPULATED.csv",
+                          na.strings = c("", "NA"),
+                          stringsAsFactors = FALSE)
+colSums(is.na(obesity_manip))
+                                     
+```
+
+```{r change-log}
+change_log <- data.frame(
+Type = c(rep("Missing value", 10), rep("Outlier", 3), rep("Inconsistent label", 5)),
+Cell = c("B4","B11","B220","C17","C13","C419","D3","D208","G2","I9",
+"B8","C194","D6", "A3","A5","A11","I4","I15"),
+Variable = c(rep("Age",3), rep("Height",3), rep("Weight",2), "FCVC", "CAEC",
+"Age","Height","Weight", rep("Gender",3), rep("CAEC",2)),
+Original = c(23,22,21, 1.7,1.72,1.77, 56,100, 2, "Sometimes",
+23, 1.83, 89.8, "Female","Male","Male","Sometimes","Sometimes"),
+New = c(rep("NA",10), "190","0.45","760",
+"FEMALE","male","m","Some times","SOMETIMES"))
+
+knitr::kable(change_log,
+caption = "Changes made to the MAINIPULATED copy (not genuine data)")
+```
+
+# Data quality
+
+## Missing values
+
+```{r dq-missing}
+colSums(is.na(obesity_manip))
+sum(is.na(obesity_manip))
+round(colMeans(is.na(obesity_manip)) * 100, 2) 
+```
+
+## Duplicate rows
+
+```{r dq-duplicates}
+paste("The number of duplicated rows: ", sum(duplicated(obesity_manip)))
+head(obesity_manip[duplicated(obesity_manip), ])
+```
+
+## Inconsistent categories
+
+```{r dq-categories}
+table(obesity_manip$Gender, useNA = "ifany")
+table(obesity_manip$CAEC, useNA = "ifany")
+table(obesity_manip$CALC, useNA = "ifany")
+table(obesity_manip$MTRANS, useNA = "ifany")
+```
+
+## Outliers in Age, Height and Weight
+
+```{r dq-outliers}
+summary(obesity_manip[, c("Age", "Height", "Weight")])
+
+# IQR rule: a value is an outlier if it is outside Q1 - 1.5*IQR or Q3 + 1.5*IQR
+
+iqr_outliers <- function(x) {
+q <- quantile(x, c(0.25, 0.75), na.rm = TRUE)
+IQR <- q[2] - q[1]
+low <- q[1] - 1.5 * IQR
+high <- q[2] + 1.5 * IQR
+
+list(lower = low, upper = high, n = sum(x < low | x > high, na.rm = TRUE))
+}
+lapply(obesity_manip[, c("Age", "Height", "Weight")], iqr_outliers)
+
+# the extreme (impossible) values
+
+obesity_manip[which(obesity_manip$Age > 100 | obesity_manip$Height < 1 |
+obesity_manip$Weight > 300),
+c("Age", "Height", "Weight")]
+
+par(mfrow = c(1, 3))
+boxplot(obesity_manip$Age, main = "Age")
+boxplot(obesity_manip$Height, main = "Height")
+boxplot(obesity_manip$Weight, main = "Weight")
+par(mfrow = c(1, 1))
+```
+
+The data quality check of the manipulated copy found the following problems:
+
+- **Missing values:** 10 values are missing in total: Age (3), Height (3), Weight (2), FCVC (1) and CAEC (1). So the number of missing values is small.
+
+- **Duplicate rows:** 24 rows are exact duplicates. They already exist in the original data set. They need to be removed.
+
+- **Inconsistent categories:** The same category is written in different ways. In Gender, `Female` also appears as `FEMALE`, and `Male` also appears as `male` and `m`. In CAEC, `Sometimes` also appears as `Some times` and `SOMETIMES`. R treats each spelling as a different category, so these labels must be standardized.
+
+- **Outliers:** The IQR rule flags 169 values in Age, 2 in Height and 2 in Weight. Most of the Age outliers (168) are real ages between 35 and 61, so they are unusual but possible. In contrast, three values are impossible and are clearly errors: **Age = 190**, **Height = 0.45 m** and **Weight = 760 kg**. The values 1.98 m and 173 kg are also flagged, but they are realistic and should be kept.
+
+- **Non-integer values:** FCVC, NCP, CH2O, FAF and TUE should be whole numbers but have many decimal values, probably because of the synthetic records.
+
+```{r flagged_val_by-IQR}
+# values flagged by the IQR rule
+iqr_values <- function(x) {
+  f <- iqr_outliers(x)
+  sort(x[which(x < f$lower | x > f$upper)])
+}
+lapply(obesity_manip[, c("Height", "Weight")], iqr_values)
+```
+
+# Preprocessing
+
+There are two parts:
+
+1.  we clean the **manipulated copy** (`obesity_manip`) and save the result in `obesity_manip_clean`, to practice data cleaning;
+2.  we clean the **original data** by removing the duplicate rows and save the result in a new variable, `obesity_clean`.
+
+## Cleaning the manipulated copy
+
+```{r clean-start}
+obesity_manip_clean <- obesity_manip
+```
+
+### Standardize the category labels
+
+**Decision:** convert all spellings of the same category to one label. **Why:** `FEMALE`, `male`, `m`, `Some times` and `SOMETIMES` are typing variants of existing categories. If we leave them, R counts them as separate categories and any table or test by Gender or CAEC will be wrong.
+
+```{r clean-labels}
+obesity_manip_clean$Gender <- trimws(tolower(obesity_manip_clean$Gender))
+obesity_manip_clean$Gender[obesity_manip_clean$Gender %in% c("male", "m")] <- "Male"
+obesity_manip_clean$Gender[obesity_manip_clean$Gender %in% "female"] <- "Female"
+
+obesity_manip_clean$CAEC <- trimws(tolower(obesity_manip_clean$CAEC))
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% c("sometimes", "some times")] <- "Sometimes"
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% "frequently"] <- "Frequently"
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% "always"] <- "Always"
+
+table(obesity_manip_clean$Gender, useNA = "ifany")
+table(obesity_manip_clean$CAEC, useNA = "ifany")
+```
+
+The table now shows only "Female"/"Male" and the 4 correct CAEC categories
+
+### Investigate the outliers
+
+**Real outliers (kept).** The IQR rule flags many ages between 35 and 61. These are real people, so they are unusual but possible. **Decision: keep them.** Removing them would delete most of the older participants in the data set, and age is one of our predictors. The values 1.98 m and 173 kg are at the limit but realistic, so we keep them too.
+
+**Impossible values (treated).** Age = 190, Height = 0.45 m and Weight = 760 kg cannot be real. **Decision:** replace them with `NA` and handle them like missing values. **Why:** we do not delete the whole row because only one of its 17 values is wrong, and we would lose the other 16 correct values.
+
+```{r clean-outliers}
+obesity_manip_clean$Age[which(obesity_manip_clean$Age > 100)] <- NA
+obesity_manip_clean$Height[which(obesity_manip_clean$Height < 1)] <- NA
+obesity_manip_clean$Weight[which(obesity_manip_clean$Weight > 300)] <- NA
+
+colSums(is.na(obesity_manip_clean))
+```
+
+As we can see the 3 impossible values are now NA so now Age, height and weight each one of them has one more missing value.
+
+### Handle the missing values
+
+**Decision:** Fill the missing numerical values with the **median** and the missing categorical value with the **mode** (most frequent category).
+
+**Why:**
+
+- The median is not affected by extreme values, so the median is safer than the mean.
+- The mode is the natural choice for a category (CAEC).
+- Only a small amount of values are missing (at most 4 per column), so deleting rows would waste data, and imputing hardly changes the results.
+
+```{r clean-impute}
+for (v in c("Age", "Height", "Weight", "FCVC")) {
+obesity_manip_clean[[v]][is.na(obesity_manip_clean[[v]])] <-
+median(obesity_manip_clean[[v]], na.rm = TRUE)
+}
+
+mode_caec <- names(which.max(table(obesity_manip_clean$CAEC)))
+obesity_manip_clean$CAEC[is.na(obesity_manip_clean$CAEC)] <- mode_caec
+
+sum(is.na(obesity_manip_clean))
+```
+
+Now all the missing values are filled and there are no more missing values.
+
+### Compare the cleaned copy with the original
+
+```{r clean-compare}
+changed <- sapply(names(obesity), function(v) {
+a <- obesity_manip_clean[[v]]; b <- obesity[[v]]
+if (is.numeric(a)) sum(abs(a - b) > 1e-6) else sum(a != b)
+})
+changed[changed > 0] # columns where the cleaned copy differs from the original
+
+summary(obesity[, c("Age", "Height", "Weight")])
+summary(obesity_manip_clean[, c("Age", "Height", "Weight")])
+```
+
+The cleaned copy matches the original except for the cells that we filled with a median. All label errors were repaired exactly, and the imputed values are close for age and height, but not for weight, where the median (83 kg) replaced 56 kg and 100 kg.
+
+### Remove the duplicate rows
+
+```{r clean-manip-duplicates}
+sum(duplicated(obesity_manip_clean))
+obesity_manip_clean <- obesity_manip_clean[!duplicated(obesity_manip_clean), ]
+nrow(obesity_manip_clean)
+```
+
+We removed the 24 duplicated rows and now we have 2087 rows left in the manipulated copy.
+
+## Cleaning the original data (used for the research question)
+
+The original data set contains 24 duplicate rows. A duplicated row counts the same person twice, which would slightly distort the model estimates in our research question. **Decision:** remove them, keeping the first copy of each row. We **do not change the original data**: the result is saved in a new variable, `obesity_clean`, and `obesity` stays exactly as it was read from the file. Since most of the data is synthetic, duplicate rows may not be the same real person, but we remove them so no record is counted twice.
+
+```{r clean-original}
+sum(duplicated(obesity)) # duplicates in the original data
+obesity_clean <- obesity[!duplicated(obesity), ]
+
+nrow(obesity) # original
+nrow(obesity_clean) # after removing the duplicates
+```
+
+We removed the 24 duplicated rows and now we have 2087 rows left in the original copy.
+
+## Conclusion of the pre-processing
+
+The manipulated copy was cleaned step by step: labels standardized, impossible values and missing values filled, and duplicates removed. We kept the real outliers in Age because they are genuine observations. The research question is answered using the `obesity_clean` data set, the original data without duplicate rows. The manipulated copy was used only to demonstrate the cleaning process.
+
+# Modeling Preparation of the data set
+
+```{r rare_categories}
+#| fig-width: 9
+#| fig-height: 4.5
+#| 
+par(mfrow = c(1, 2), mar = c(5, 9, 3, 1))
+
+calc_counts <- sort(table(obesity_clean$CALC))
+bp1 <- barplot(calc_counts, horiz = TRUE, las = 1, col = "steelblue",
+               main = "Alcohol (CALC)", xlab = "Number of people",
+               xlim = c(0, max(calc_counts) * 1.2))
+text(calc_counts, bp1, labels = calc_counts, pos = 4)
+
+mtrans_counts <- sort(table(obesity_clean$MTRANS))
+bp2 <- barplot(mtrans_counts, horiz = TRUE, las = 1, col = "cyan4",main = "Transport (MTRANS)", xlab = "Number of people",xlim = c(0, max(mtrans_counts) * 1.2))
+text(mtrans_counts, bp2, labels = mtrans_counts, pos = 4)
+```
+
+The bar charts show that some categories have a very small number of people. Only 1 person answered "Always" for alcohol, and only 7 people used a bike and 11 people used a motorbike. Groups this small give unstable estimates, so we will merge them with similar categories in the next step.
+
+```{r modelling_preperation}
+# the 7 obesity levels in order
+obesity_levels <- c("Insufficient_Weight", "Normal_Weight","Overweight_Level_I", "Overweight_Level_II", "Obesity_Type_I", "Obesity_Type_II", "Obesity_Type_III")
+
+# round the 5 scale variables to whole numbers since they are supposed to be whole numbers
+round_vars <- c("FCVC", "NCP", "CH2O", "FAF", "TUE")
+obesity_clean[round_vars] <- round(obesity_clean[round_vars])
+
+# merge rare categories
+calc <- obesity_clean$CALC
+calc[calc == "Always"] <- "Frequently"
+mtrans <- obesity_clean$MTRANS
+mtrans[mtrans %in% c("Automobile", "Motorbike")] <- "Private_Vehicle"
+mtrans[mtrans %in% c("Walking", "Bike")] <- "Walking_Bike"
+
+# all variables except Height and Weight
+model_of_data <- data.frame(
+  Age            = obesity_clean$Age,
+  Gender         = factor(obesity_clean$Gender, levels = c("Female", "Male")),
+  family_history = factor(obesity_clean$family_history_with_overweight, levels = c("no", "yes")),
+  FAVC           = factor(obesity_clean$FAVC, levels = c("no", "yes")),
+  FCVC           = obesity_clean$FCVC,
+  NCP            = obesity_clean$NCP,
+  CAEC           = factor(obesity_clean$CAEC, levels = c("no", "Sometimes", "Frequently", "Always")),
+  SMOKE          = factor(obesity_clean$SMOKE, levels = c("no", "yes")),
+  CH2O           = obesity_clean$CH2O,
+  SCC            = factor(obesity_clean$SCC, levels = c("no", "yes")),
+  FAF            = obesity_clean$FAF,
+  TUE            = obesity_clean$TUE,
+  CALC           = factor(calc, levels = c("no", "Sometimes", "Frequently")),
+  MTRANS         = factor(mtrans, levels = c("Public_Transportation", "Private_Vehicle", "Walking_Bike")),
+  obesity_level  = factor(obesity_clean$NObeyesdad, levels = obesity_levels, ordered = TRUE)
+)
+
+str(model_of_data)
+sum(is.na(model_of_data))
+table(model_of_data$CALC)
+table(model_of_data$MTRANS)
+```
+
+This data set has 2087 observations and 15 variables with six of these variables being numerical, and eight being categorical. Moreover, the obesity level which is the response variable has seven ordered levels. Additionally, there are no missing values.
+
+We used all the variables except Height and Weight, because they define the obesity levels. FCVC, NCP, CH2O, FAF and TUE were rounded to whole numbers because the synthetic records have decimals and they are supposed to be whole numbers. We merged categories with small number of people for example we merged: CALC "Always" (1 person) into "Frequently", Automobile and Motorbike into "Private_Vehicle", and Walking and Bike into "Walking_Bike" (only 7 people used a bike and 11 people used a motorbike).
+
+## Check the Data set Before Modeling
+
+```{r check_bef_modelling}
+# 1. empty and small cells for each categorical variable
+cat_vars <- c("Gender", "family_history", "FAVC", "CAEC",
+              "SMOKE", "SCC", "CALC", "MTRANS")
+
+sparse_table <- data.frame(
+  Variable      = cat_vars,
+  Empty_cells   = sapply(cat_vars, function(v)
+                    sum(table(model_of_data[[v]], model_of_data$obesity_level) == 0)),
+  Cells_below_5 = sapply(cat_vars, function(v)
+                    sum(table(model_of_data[[v]], model_of_data$obesity_level) < 5)),
+  row.names = NULL)
+
+knitr::kable(sparse_table,
+  caption = "Empty and small cells for each categorical variable by obesity level")
+
+# 2. correlation between the numeric variables
+num_vars <- c("Age", "FCVC", "NCP", "CH2O", "FAF", "TUE")
+knitr::kable(round(cor(model_of_data[num_vars]), 2),
+  caption = "Correlation between the numeric variables")
+```
+
+As we can see from the output above, some categorical variables have empty cells, mostly in Obesity Type III, because almost all the people in this level gave the same answer (for example, nearly all of them use public transportation and eat between meals "Sometimes"). This can cause very large standard errors for these variables, so we will check them in the model. Moreover, the correlations between the numeric variables are all weak (the largest is −0.29, between Age and TUE), so we can say that multicollinearity is not a problem.
+
+### Number of People in each obesity level
+
+```{r check_total_class_counts}
+table(model_of_data$obesity_level)
+```
+
+Every level of obesity has between 267 and 351 people.
+
+### Family History by the obesity level
+
+```{r check-family_history}
+table(model_of_data$obesity_level, model_of_data$family_history)
+
+# check the percentage of each family history group in each obesity level  
+round(prop.table(table(model_of_data$obesity_level, 
+                       model_of_data$family_history), margin=2) *100, 1
+                       )
+
+```
+
+We have very small counts (7,1 and 0) in Obesity level types I-III for no family history of overweight, and this may cause very large estimates.
+
+### Age by the obesity level
+
+```{r age-by-obs-lvl}
+#| fig-width: 8
+#| fig-height: 5
+# get the summary of age for each obesity level  
+tapply(model_of_data$Age, model_of_data$obesity_level,summary)
+
+par(mar=c(5,11,4,2))
+
+boxplot(Age~ obesity_level, data=model_of_data,
+        horizontal = TRUE, las =1, main="Age by the Obesity Level", xlab = "Age (years) ", ylab="")
+
+par(mar=c(5,4,4,2))
+```
+
+For obesity level type III the age range from 18-26 years old only, this might be because most of the data were generated synthetically.
+
+# Training and test data
+
+```{r train-test}
+# fix the random numbers using set.seed() so the split is the same every single time  
+
+set.seed(234)
+
+# row numbers of all the people in the data 
+
+all_num_rows <- seq_len(nrow(model_of_data))
+
+
+# group the row numbers by the obesity level  
+rows_by_level <- split(all_num_rows, model_of_data$obesity_level)
+
+# from each level, we will randomly pick 80% of rows for training so the remaining 20% will be for testing  
+training_rows <- unlist(lapply(rows_by_level, function(rows){
+  sample(rows, size=round(0.8 * length(rows)))
+}))
+
+training_data <- model_of_data[training_rows, ] # 80% of data for fitting the models 
+testing_data<- model_of_data[-training_rows,] # the left 20% of the data is for testing  
+
+paste("number of rows in the training data: ", nrow(training_data))
+
+paste("number of rows in the testing data: ", nrow(testing_data))
+
+# check that both the training and testing datasets have the same mix % of obesity levels  
+round(rbind(
+  Total = prop.table(table(model_of_data$obesity_level)),
+  
+  Train = prop.table(table(training_data$obesity_level)),
+  Test = prop.table(table(testing_data$obesity_level))
+) *100,1)
+
+# percentage of the data in each data set (training and testing)
+
+train_percentage <- round(nrow(training_data)/ nrow(model_of_data) *100,1)
+test_percentage <- round(nrow(testing_data)/ nrow(model_of_data) *100,1)
+
+paste("Training data compared to the whole dataset: ", train_percentage)
+paste("Testing data compared to the whole dataset: ", test_percentage)
+
+# check that there is no lost person or a person  counted twice 
+ overall_check <- nrow(training_data)+ nrow(testing_data)== nrow(model_of_data)
+ 
+ paste("Training plus Testing data equal the model data: ", overall_check)
+
+paste("Rows in both sets:", length(intersect(rownames(training_data), rownames(testing_data))))
+```
+
+As we can see the total number of rows after adding the training and testing data is equal to the total number of rows in the data set. Moreover, there are no uncounted or duplicate rows in the training and testing data.
+
+# Proportional odds model with all variables
+
+## Model Specification
+
+- The obesity level has 7 naturally ordered levels (starting from the level Insufficient Weight to the level Obesity_Type_III), that is why we decided to use the proportional odds model (cumulative logit model).\
+
+- The model has 6 cut-points between the levels, and for each cut-point it looks at the odds of being above it.
+
+- Each variable has only one coefficient, and it is the same at all the 6 cut-points.
+
+Where the formula is:\
+$$\log\left(\frac{P(Y \le k)}{P(Y > k)}\right) = \zeta_k - \left(\beta_1\,\text{Age}_c + \beta_2\,\text{Age}_c^2 + \beta_3\,x_3 + \dots + \beta_p\,x_p\right), \qquad k = 1, \dots, 6$$ where:\
+$\zeta_k$ -\> is the cut-point between level k and level k+1, which is not interpreted.\
+$\text{Age}_c$ -\> is the age minus the mean age, and $\text{Age}_c^2$ is its square.\
+$x_3, \dots, x_p$ -\> are the other variables in the data set (Gender, family history, FAVC, FCVC, NCP, CAEC, SMOKE, CH2O, SCC, FAF, TUE, CALC and MTRANS).\
+$\beta_j$ -\> is the effect of each variable, which is the same at all the cut-points.
+
+**Assumptions**
+
+- The response variable is ordinal.\
+- The observations are independent.\
+- There is no strong multicollinearity between the predictors.\
+- We have enough observations in each combination of categories.\
+- There is a linear relationship between age and the log-odds.\
+- Proportional odds: each variable has the same effect at all the cut-points.
+
+## Fitting the model
+
+In this part we fit the proportional odds model on the training data using all the variables and $Age^2$. Before fitting, we centred age (we subtracted the mean age from each age) so that Age and $Age^2$ are not strongly correlated.
+
+```{r po-fit}
+library(MASS)
+
+# centre age (age minus its mean) so Age and Age^2 are not strongly correlated
+age_mean <- mean(training_data$Age)
+training_data$Age_c <- training_data$Age - age_mean
+testing_data$Age_c  <- testing_data$Age  - age_mean
+
+po_model <- polr(obesity_level ~ Age_c + I(Age_c^2) + Gender + family_history +
+                   FAVC + FCVC + NCP + CAEC + SMOKE + CH2O + SCC + FAF + TUE +
+                   CALC + MTRANS,
+                 data = training_data, Hess = TRUE)
+summary(po_model)
+```
+
+As we can see from the output above, the model was fitted on the training data (with a total of 1671 people). The output gives us one coefficient for each predictor (the same at all the 6 cut-points) and 6 cut-points, which only mark where one level ends and the next starts, so we do not need to interpret them. Moreover, a positive coefficient means a higher obesity level, and a negative one means a lower obesity level. Additionally, the residual deviance is 5172.253 and the AIC is 5222.253. These will be used to compare with the partial proportional odds model.
+
+## Significance of each variable
+
+$H_0$: the variable does not help us predict the obesity level (its coefficient is 0).
+
+$H_1$: the variable helps us predict the obesity level (its coefficient is not 0).
+
+$$G^2 = D_{without} - D_{full}$$
+
+If $H_0$ is true, $G^2$ follows a chi-square distribution with degrees of freedom equal to the number of coefficients of the variable that were removed. We reject $H_0$ if the p-value is less than $\alpha = 0.05$ (which means that we accept a 5% chance of saying that a variable helps when it really does not).
+
+```{r signif}
+# likelihood ratio test for each variable (remove it and compare)
+drop1(po_model, test = "Chisq")
+```
+
+In this test we removed each variable from the model and compared it with the full model using the likelihood ratio test ($G^2$). If the p-value is less than 0.05, we can say that the variable significantly helps the model. All the variables are significant except for SMOKE (which has a p-value = 0.81) and TUE (which has a p-value = 0.52), with both their p-values being greater than 0.05. The largest $G^2$ values are for CAEC (275.9), family history (225.6), Age (210.6) and MTRANS (131.7), so we can confidently say that these variables contribute the most to the model. $Age^2$ is also significant with $G^2$ = 87.3, p-value \< 0.001, so the effect of age is curved, not a straight line.
+
+## Odds ratios
+
+The coefficients are on the log-odds scale which is difficult to interpret, so we turn them into odds ratios for easier interpretation:
+
+- Odds ratio: $OR = e^{\beta}$
+- 95% confidence interval: $e^{\beta \pm 1.96 \times SE}$
+- Wald test: $z = \frac{\beta}{SE}$, with p-value $= 2\big(1-\Phi(|z|)\big)$
+
+If the odds ratio (OR) \> 1, the odds of being in a higher obesity level are higher, if OR \< 1 the odds of being in a higher obesity level are lower, and if OR = 1 there is no effect.
+
+```{r odds}
+po_table <- coef(summary(po_model))[names(coef(po_model)), ]
+po_beta <- po_table[, "Value"]
+po_se   <- po_table[, "Std. Error"]
+po_p    <- 2 * (1 - pnorm(abs(po_beta / po_se)))
+
+po_results <- data.frame(
+  Predictor = names(po_beta),
+  OR        = round(exp(po_beta), 3),
+  CI_lower  = round(exp(po_beta - 1.96 * po_se), 3),
+  CI_upper  = round(exp(po_beta + 1.96 * po_se), 3),
+  p_value   = round(po_p, 4),
+  row.names = NULL)
+
+knitr::kable(po_results, caption = "Proportional odds model: odds ratios")
+```
+
+- Family history: people with a family history of overweight have about 8.7 times the odds of being in a higher obesity level, and the 95% confidence interval is from 6.5 to 11.6 (1 is not included in the interval, so it is significant).
+
+- FAVC: people who eat high-calorie food often have about 2 times the odds of being in a higher obesity level (OR = 2.07).
+
+- FCVC: each extra point of vegetable consumption gives about 2.2 times the odds (we have OR = 2.20), which is unexpected, and this may be caused by the synthetic data.
+
+- FAF: as we can see each extra level of physical activity lowers the odds of being in a higher obesity level by about 25% (OR = 0.75).
+
+- Gender: males have about 24% lower odds of being in a higher obesity level than females (OR = 0.76).
+
+- MTRANS: people using a private vehicle have lower odds of being in a higher obesity level than people using public transport (with OR = 0.19). This is because nearly everyone in Obesity Type III uses public transport.
+
+- CAEC: eating between meals "Frequently" has much lower odds of being in a higher obesity level than "no" (with OR = 0.08). This is also unexpected, and it may be because of the very small "no" group (it only has 37 people).
+
+These are considered associations, not causation.
+
+## Checking the proportional odds assumption
+
+```{r cutpoints}
+X     <- model.matrix(po_model)                    # predictor columns (first column = intercept)
+y_num <- as.integer(training_data$obesity_level)   # levels as numbers 1 to 7
+
+# one logistic regression for each cut-point: is the person above level k?
+cut_fits <- lapply(1:6, function(k)
+  suppressWarnings(glm.fit(X, as.numeric(y_num > k), family = binomial())))
+
+cut_coefs <- sapply(cut_fits, function(f) f$coefficients[-1])
+colnames(cut_coefs) <- paste("Above", obesity_levels[1:6])
+knitr::kable(round(cut_coefs, 2), caption = "Coefficients at each cut-point")
+```
+
+As we can see from the table above, if the proportional odds assumption was true, the numbers in each row should be almost the same in all the columns. However, this is not the case for most of the variables, for example FAVC goes from −0.28 up to 2.50 and FCVC goes from −0.50 up to 2.07. Moreover, the last column (above Obesity Type II) has very large numbers, for example 23.5 for family history and 25.7 for FCVC, and this is because almost all the people in Obesity Type III gave the same answers, so this level is almost completely separated from the other levels. That is why we will not use the last cut-point in the Brant test that will be performed later.
+
+### The Brant test
+
+We use the Brant test to test the proportional odds assumption.
+
+$H_0$: the effect of the variable is the same at all the cut-points (the proportional odds assumption holds).
+
+$H_1$: the effect of the variable is different at some cut-points.
+
+We reject $H_0$ if the p-value is less than $\alpha = 0.05$.
+
+```{r brant-test}
+k_used <- 5 # leave out the last cut-point (separation)
+p <- ncol(X) - 1 # the number of coefficients (without an intercept).   
+
+probs  <- sapply(cut_fits[1:k_used], function(f) f$fitted.values)
+
+ # put all the cut-point coefficients in one vector  
+b_all  <- as.vector(cut_coefs[, 1:k_used])
+
+# get the variance-covariance matrix of all the cut-point coefficients.
+
+info_inv <- lapply(1:k_used, function(k)
+  solve(crossprod(X, X * (probs[, k] * (1 - probs[, k])))))
+
+V <- matrix(0, k_used * p, k_used * p)
+
+for(k in 1:k_used) for(l in k:k_used) {
+  w<- probs[, l] *(1-probs[, k])
+  M<-(info_inv[[k]] %*% crossprod(X, X* w) %*% info_inv[[l]])[-1, -1]
+  V[(k - 1)* p + 1:p, (l-1) * p+1:p] <- M
+  V[(l - 1) *p +1:p, (k-1) * p + 1:p]<- t(M)
+}
+
+# get the differences which equals to= coefficients at cut-point 1 minus coefficients at cut-points 2 to 5
+D <- do.call(rbind, lapply(2:k_used, function(k) {
+  m <- matrix(0, p, k_used * p)
+  m[, 1:p] <- diag(p)
+  m[, (k - 1) * p + 1:p] <- -diag(p)
+  m
+}))
+d<- D %*% b_all
+V_d <- D%*% V %*% t(D)
+
+# Brant test for each variable
+term_of<- attr(X, "assign")[-1]
+var_names <-attr(terms(po_model), "term.labels")
+brant_table<- t(sapply(seq_along(var_names), function(j) {
+  rows <- which(rep(term_of, k_used -1) == j)
+  chi2 <- as.numeric(t(d[rows]) %*% solve(V_d[rows, rows], d[rows]))
+  c(Chi_square = round(chi2, 2), df = length(rows),
+    p_value = round(pchisq(chi2, length(rows), lower.tail = FALSE), 4))
+}))
+knitr::kable(data.frame(Variable = var_names, brant_table), caption = "Brant test for each variable")
+```
+
+As we can see from the output above, the assumption holds only for FAF (p = 0.1333) and MTRANS (p = 0.3781) since their p-values are greater than 0.05, while all the other variables have p-values less than 0.05, which means that their effects change from one cut-point to another. So we can say that the proportional odds assumption is not met, and the odds ratios of this model are only an average over the cut-points. That is why we will also fit a partial proportional odds model, where some variables can have a different effect at each cut-point.
+
+## Model selection using the AIC
+
+We have a lot of predicting variables and we want to find the ones that actually affect the model.\
+To find the best model we used backward selection using the AIC:
+
+$$AIC = -2\log L + 2k$$
+
+where $L$ is the likelihood of the model and $k$ is the number of parameters. The AIC becomes lower when the model fits the data better, but on the other hand it becomes higher for every extra parameter we add which means that a lower AIC is better.
+
+After that, to check that removing these variables does not make the model worse, we used the likelihood ratio test.
+
+```{r aic}
+# using backward selection: remove variables one by one while the AIC goes down
+porp_odds_final <- stepAIC(po_model, direction = "backward", trace = FALSE)
+formula(porp_odds_final)
+
+AIC(po_model)
+AIC(porp_odds_final)
+
+# compare the final model with the full model
+anova(porp_odds_final, po_model)
+```
+
+As we can see from the output above, the two predictors SMOKE and TUE were removed, which are the same two variables that were not significant in the likelihood ratio test, and the AIC went down from 5222.253 to 5218.735.
+
+$H_0$: the coefficients of SMOKE and TUE are both 0 (the smaller model is as good as the full model).
+
+$H_1$: at least one of them is not 0 (the full model is better).
+
+$$G^2 = D_{final} - D_{full}$$
+
+which follows a chi-square distribution with 2 degrees of freedom (2 coefficients were removed). We got $G^2$ = 0.48 with p-value = 0.79, which is greater than $\alpha = 0.05$, so we do not reject $H_0$, which means that removing SMOKE and TUE does not make the model worse. So the final model has all the variables except SMOKE and TUE, and this is the model that will be compared with the partial proportional odds model.
+
+**Checking the assumptions:**
+
+- *Ordinal response:* this assumption has been met, since the obesity level has 7 ordered levels as we stated before.
+
+- *Independence:* each person appears once since we removed the duplicates. However, most of the data is synthetic and was generated from real records, so the observations may not be fully independent from each other.
+
+- *Multicollinearity:* met, as we can see from the check before modelling all the correlations between the numeric variables are weak (as we saw before the largest is −0.29 which is still very weak), and we centred age so Age and $Age^2$ are not strongly correlated.
+
+- *Enough observations:* not fully met, because some variables have empty cells, mostly in Obesity Type III.
+
+- *Linearity of age:* not met, since $Age^2$ is significant (we saw that $G^2$ = 87.3, p \< 0.001), so the effect of age is curved, and that is why we added $Age^2$ to the model.
+
+- *Proportional odds:* not met, since the Brant test showed that only FAF and MTRANS have the same effect at all the cut-points, and that is why we will also fit the partial proportional odds model.
+
+## The performance function
+
+To compare the two models fairly, we wrote one function that measures the performance of any model on the testing data, so both models are measured in exactly the same way. Moreover, the function takes the predicted probabilities of each obesity level and the actual levels, and for each person it chooses the level with the highest probability as the predicted level. Then it calculates:
+
+- *Accuracy:* which is the percentage of people predicted in exactly the right level.
+
+- *Mean error in levels:* on average, how many levels the prediction is away from the actual level.
+
+- *Within one level:* the percentage of people predicted in the right level or one level next to it.
+
+- *Log-loss:* how much probability the model gives to the actual level (lower is better).
+
+- *Recall:* the percentage of people in each level that the model predicted correctly.
+
+- *Confusion matrix:* which is a table of the predicted levels compared to the actual levels.
+
+```{r performance-function}
+# One function for BOTH models, so the measures are exactly the same
+evaluate_model <- function(prob, truth) {
+  prob  <- prob[, obesity_levels, drop = FALSE]     # same column order for both models
+  truth <- factor(as.character(truth), levels = obesity_levels)
+  pred  <- factor(obesity_levels[max.col(prob, ties.method = "first")], levels = obesity_levels)
+
+  true_num <- as.integer(truth)
+  pred_num <- as.integer(pred)
+  conf     <- table(Predicted = pred, Actual = truth)
+
+  list(confusion = conf,
+       accuracy  = mean(pred_num == true_num),
+       mae       = mean(abs(pred_num - true_num)),   # average distance in levels
+       within1   = mean(abs(pred_num - true_num) <= 1),
+       logloss   = -mean(log(pmax(prob[cbind(seq_along(true_num), true_num)], 1e-12))),
+       recall    = diag(conf) / colSums(conf))
+}
+```
+
+# Partial proportional odds model
+
+## Model Specification
+
+- The proportional odds model gives each variable the same effect at all 6 cut-points. The Brant test showed that this is not true for most of the variables.
+- The partial proportional odds model solves this problem, since some variables can have a different effect at each cut-point, and the other variables keep one effect (the same at all cut-points).
+- We use the same variables as in the final proportional odds model (all variables except SMOKE and TUE).
+
+$$\log\left(\frac{P(Y > k)}{P(Y \le k)}\right) = \alpha_k + \beta_{1k}\,\text{Age}_c + \beta_{2k}\,\text{Age}_c^2 + \beta_{3k}\,\text{FamilyHistory}_{\text{yes}} + \gamma_1 x_1 + \dots + \gamma_m x_m$$
+
+where:\
+$\alpha_k$ -\> the cut-point (intercept) of cut-point $k$, which is not interpreted.\
+$\beta_{jk}$ -\> the effect of Age, $Age^2$ and family history at cut-point $k$ (it can be different at each cut-point).\
+$\gamma_i$ -\> the effect of the remaining variables, which is the same at all the cut-points.
+
+In this form a positive coefficient means higher odds of being in a higher obesity level (the same meaning as in the proportional odds model).
+
+**Which variables can change?**
+
+The Brant test says that almost all the variables have different effects at different cut-points. But if we let all of them change at every cut-point, the model does not work, since it gives impossible (negative) probabilities and extremely large coefficients, because Obesity Type III is almost completely separated from the other levels (we saw this in the last column of the cut-point table). So we made two decisions:
+
+1.  We let only **Age (and** $Age^2$) and family history change at the cut-points. Letting all the variables change made the model fail, so we chose these variables since they break the proportional odds assumption and they have some of the largest $G^2$ values in the proportional odds model. All the other variables are still in the model, but with one effect at all the cut-points.
+
+2.  The last two cut-points (above Obesity Type I and above Obesity Type II) share one effect, because the last cut-point alone cannot be estimated.
+
+So Age, $Age^2$ and family history each have 5 effects: cut-points 1, 2, 3, 4 and "5 and 6 together".
+
+## Fitting the model
+
+```{r ppo-fit}
+# the variables that can have a different effect at each cut-point
+change_cols <- c("Age_c", "I(Age_c^2)", "family_historyyes")
+
+ppo_formula <- ~ Age_c + I(Age_c^2) + Gender + family_history + FAVC + FCVC + NCP +
+                 CAEC + CH2O + SCC + FAF + CALC + MTRANS
+
+X_all <- model.matrix(ppo_formula, data = training_data)[, -1]   # one column for each coefficient
+X_chg <- X_all[, change_cols]                                     # variables with a different effect
+X_one <- X_all[, !(colnames(X_all) %in% change_cols)]            # variables with one effect
+y_num <- as.integer(training_data$obesity_level)
+n     <- nrow(X_all)
+
+# cut-points 1, 2, 3 and 4 have their own effect, cut-points 5 and 6 share one effect
+group <- c(1, 2, 3, 4, 5, 5)
+
+# probabilities of the 7 levels (the same formula as the proportional odds model,
+# but the 3 changing variables have 5 effects instead of 1)
+ppo_prob <- function(p, X_chg, X_one) {
+  zeta  <- cumsum(c(p[1], exp(p[2:6])))      # 6 cut-points
+  b_one <- p[7:20]                            # 14 coefficients with one effect
+  b_chg <- matrix(p[21:35], nrow = 3)         # 3 variables x 5 effects
+  eta   <- sweep(-(X_chg %*% b_chg)[, group] - drop(X_one %*% b_one), 2, zeta, "+")
+  cum   <- cbind(0, plogis(eta), 1)
+  P     <- cum[, 2:8] - cum[, 1:7]
+  colnames(P) <- obesity_levels
+  P
+}
+
+# minus log-likelihood; a step that gives a negative probability is not accepted
+ppo_nll <- function(p) {
+  P <- ppo_prob(p, X_chg, X_one)
+  if (any(P < -1e-10)) return(1e10)
+  -sum(log(pmax(P[cbind(1:n, y_num)], 1e-300)))
+}
+
+# starting values: the final proportional odds model
+po_zeta <- porp_odds_final$zeta
+po_coef <- coef(porp_odds_final)
+ppo_par <- unname(c(po_zeta[1], log(diff(po_zeta)),
+                    po_coef[colnames(X_one)],
+                    rep(po_coef[change_cols], times = 5)))
+
+for (i in 1:3) {   
+  ppo_fit <- optim(ppo_par, ppo_nll, method = "BFGS",
+                   control = list(maxit = 5000, reltol = 1e-14, ndeps = rep(1e-6, 35)))
+  ppo_par <- ppo_fit$par
+}
+
+ppo_dev <- 2 * ppo_fit$value
+c(deviance = round(ppo_dev, 3), AIC = round(ppo_dev + 2 * length(ppo_par), 3),
+  parameters = length(ppo_par), converged = ppo_fit$convergence == 0)
+```
+
+We fitted the model on the same training data (1671 people). It has 35 parameters (6 cut-points + 14 coefficients with one effect + 3 terms × 5 effects). The residual deviance is 5009.374 and the AIC is 5079.374, while the final proportional odds model has a deviance of 5172.735 and an AIC of 5218.735.
+
+## Does the partial model fit better?
+
+We compare two models:
+
+- **Model 1:** the final proportional odds model (23 parameters).
+- **Model 2:** the partial proportional odds model (35 parameters).
+
+$H_0:$ Model 1 is as good as Model 2 (the effects of Age and family history are the same at all cut-points).
+
+$H_1:$ Model 2 is better (at least one of the effects changes between cut-points).
+
+$G^2 = D_{Model\ 1} - D_{Model\ 2}$ follows a chi-square distribution with 12 degrees of freedom (35 - 23 parameters) if $H_0$ is true. We reject $H_0$ if the p-value is less than $\alpha = 0.05$ (we accept a 1 in 20 chance of saying that the effects change when they really do not).
+
+```{r ppo-lrtest}
+ppo_G2 <- deviance(porp_odds_final) - ppo_dev
+ppo_df <- length(ppo_par) - (length(coef(porp_odds_final)) + length(porp_odds_final$zeta))
+ppo_p  <- pchisq(ppo_G2, df = ppo_df, lower.tail = FALSE)
+c(G2 = round(ppo_G2, 2), df = ppo_df, p_value = signif(ppo_p, 3))
+```
+
+The $G^2$ = 163.36 with 12 degrees of freedom and the p-value is less than 0.001, so we reject $H_0$. Model 2 is better, which means that the effects of Age and family history really change between cut-points. The AIC also goes down from 5218.7 to 5079.4.
+
+## Effects of the variables
+
+```{r ppo-effects}
+# minus log-likelihood without the barrier (used only for the standard errors)
+ppo_nll_plain <- function(p) {
+  P <- ppo_prob(p, X_chg, X_one)
+  -sum(log(pmax(P[cbind(1:n, y_num)], 1e-300)))
+}
+
+ppo_hess <- optimHess(ppo_par, ppo_nll_plain, control = list(ndeps = rep(1e-5, 35)))
+ppo_se   <- sqrt(diag(solve(ppo_hess)))
+
+# clear names for the 5 effects of Age, Age^2 and family history
+cut_labels <- c("above Insufficient", "above Normal", "above Overweight I",
+                "above Overweight II", "above Obesity I and II")
+coef_names <- c(colnames(X_one),
+                as.vector(outer(change_cols, cut_labels, paste, sep = ": ")))
+
+ppo_beta <- ppo_par[7:35]
+ppo_z    <- ppo_beta / ppo_se[7:35]
+
+ppo_results <- data.frame(
+  Coefficient = coef_names,
+  Estimate    = round(ppo_beta, 3),
+  OR          = round(exp(ppo_beta), 3),
+  CI_lower    = round(exp(ppo_beta - 1.96 * ppo_se[7:35]), 3),
+  CI_upper    = round(exp(ppo_beta + 1.96 * ppo_se[7:35]), 3),
+  p_value     = round(2 * (1 - pnorm(abs(ppo_z))), 4),
+  row.names   = NULL)
+knitr::kable(ppo_results, caption = "Partial proportional odds model: coefficients and odds ratios")
+```
+
+**How to read the table**
+
+- Age, $Age^2$ and family history have **5 effects each**, one for each level they are compared with (for example `above Normal`).
+- All the other variables (for example `FAF` or `GenderMale`) have **one effect** only.
+- The odds ratios are interpreted in the same way as in the proportional odds model.
+
+The OR of `family_historyyes: above Insufficient` is 4.1. So people with a family history of overweight have about 4 times the odds of being above Insufficient_Weight, compared with people of the same age without one.
+
+Age is centred (we subtracted the mean age), so its effect is measured at the average age.
+
+**Variables with a different effect at each cut-point:**
+
+- **Family history:** its effect gets bigger for the heavier levels (OR = 4.1, 10.1, 22.1, 22.0 and 54.5). So a family history matters more and more as the obesity level goes up. The last OR is not certain (95% CI from 7.8 to 380.7) because there are very few people without a family history in the heaviest levels.
+- **Age:** each extra year of age raises the odds at every cut-point (OR = 1.35, 1.26, 1.22, 1.16 and 1.22), most of all for the lowest cut-point. $Age^2$ is negative, so the effect of age is curved and not a straight line.
+
+**Variables with one effect (the same at all cut-points):**
+
+- **FAF (physical activity):** OR = 0.76. More physical activity means about 24% lower odds of a higher level.
+- **MTRANS (transport):** compared with public transport, private vehicle has OR = 0.26 and walking or bike has OR = 0.53. Both have lower odds.
+- **FAVC (high-calorie food):** OR = 2.28. People who often eat high-calorie food have about 2.3 times the odds of a higher level.
+- **FCVC (vegetables):** OR = 2.10. This is surprising (more vegetables, higher level). It may be because the data is synthetic.
+- **CALC (alcohol):** "Sometimes" has OR = 1.62 and is significant. "Frequently" has OR = 1.61 but is not significant (p = 0.084).
+- **NCP (meals), CH2O (water) and Gender:** all three are significant. Each extra meal has OR = 1.25, each extra water level has OR = 1.16, and males have OR = 0.74 (lower odds than females).
+- **CAEC (eating between meals):** "Frequently" has a very low OR (0.06), as in the proportional odds model. This is also surprising.
+- **SCC (monitoring calories)** is not significant (p = 0.155).
+
+These are considered associations, not causation.
+
+## Performance on the test data
+
+```{r ppo-performance}
+X_test <- model.matrix(ppo_formula, data = testing_data)[, -1]
+ppo_test_probs <- ppo_prob(ppo_par, X_test[, change_cols], X_test[, colnames(X_one)])
+ppo_eval <- evaluate_model(ppo_test_probs, testing_data$obesity_level)
+
+ppo_eval$confusion
+
+data.frame(Measure = c("Accuracy", "Mean error in levels", "Within one level", "Log-loss"),
+           Value   = round(c(ppo_eval$accuracy, ppo_eval$mae, ppo_eval$within1, ppo_eval$logloss), 3))
+
+round(ppo_eval$recall, 3)
+```
+
+- **Accuracy:** 38.5% of the 416 people were predicted in exactly the right level. Random guessing gives 14.3% and always guessing the most common level gives 16.8%.
+- **Mean error in levels:** 1.06 levels. **Within one level:** 71.9%.
+- **Log-loss:** 1.552 (lower is better).
+- **Recall:** the model finds people in all 7 levels. It is best for Obesity_Type_III (0.59) and Obesity_Type_I (0.53), and weakest for Overweight_Level_II (0.14) and Overweight_Level_I (0.15).
+
+# Limitations of the two models
+
+- **Some categories had a very small number of people in them:** for example, only a small number of people chose "Always" for CALC, and only a few used a motorbike or a bike. These categories were too small for the model to estimate their individual effect, so we merged them with the closest category ("Always" with "Frequently", Automobile with Motorbike as Private_Vehicle, and Walking with Bike). This means that we can't see their individual effects, nevertheless the categories "Always" and "Frequently" were not specifically defined, so merging them shouldn't cause much of a problem.
+
+- **Rounding:** the five scale variables (FCVC, NCP, CH2O, FAF and TUE) are supposed to be whole numbers from the survey, but the synthetic data gave them decimal values, so we rounded them. This means that for the synthetic people, the rounded answer may not be the answer a real person would have chosen.
+
+- **Duplicates:** we removed 24 duplicated rows since they match exactly and may cause problems in modelling and testing, but since most of the data is synthetic, these duplicates may not be errors and may be real observations of the data, also most of the variables are categories or rounded values, so two different people can have the same answers. This means that removing them may have changed the results a little.
+
+- **Empty cells:** nobody without a family history is in Obesity Type III (and only 1 person in type II and 7 in type I). We didn't merge the obesity levels so that we don't mix the ordered categories. We also removed Height and Weight because they define the obesity levels.
+
+- **Brant test:** the test only used the first 5 cut-points, because the last cut-point is separated by Obesity Type III, so the proportional odds assumption could not be checked at the last cut-point.
+
+- **Low accuracy:** even the selected model only predicted 38.5% of the testing data correctly, which means these variables alone are not enough to predict the exact obesity level of a person.
+
+- **Proportional odds is only partly fixed:** the Brant test showed that almost all the variables have different effects at different cut-points, but in the partial model only Age and family history can change. The odds ratios of the other variables are still averages over the cut-points.
+
+- **The last two cut-points share one effect:** Obesity Type III is almost completely separated from the other levels, so its cut-point cannot be estimated alone. The effect of family history at the top cut-points is therefore very uncertain (95% CI from 7.8 to 380.7).
+
+- **Choice of the variables:** SMOKE and TUE were removed by the AIC, and the variables that can change were chosen by us (Age and family history). Letting other variables change gave impossible (negative) probabilities, so the partial model is not the only possible one.
+
+- **Synthetic data:** about 77% of the data was generated synthetically, Obesity Type III only has people aged 18-26, and the observations may not be fully independent. Some results are unexpected (for example, more vegetables go with a higher level), and they may be caused by this.
+
+- **Association, not causation:** the data is observational, so the results show association only.
+
+- **Small test set:** the testing data has only 416 people, so the performance measures are approximate.
+
+# Comparing the two models
+
+We compare the final proportional odds model (Model 1) with the partial proportional odds model (Model 2) on the same 416 test people, using the same measures (the function `evaluate_model()`).
+
+```{r compare-models}
+po_test_probs <- predict(porp_odds_final, newdata = testing_data, type = "probs")
+po_final_eval <- evaluate_model(po_test_probs, testing_data$obesity_level)
+
+comparison <- data.frame(
+  Measure = c("Number of parameters", "AIC (training data)", "Accuracy (test)",
+              "Mean error in levels (test)", "Within one level (test)", "Log-loss (test)"),
+  Proportional = c(23, round(AIC(porp_odds_final), 1), round(po_final_eval$accuracy, 3),
+                   round(po_final_eval$mae, 3), round(po_final_eval$within1, 3), round(po_final_eval$logloss, 3)),
+  Partial = c(35, round(ppo_dev + 2 * length(ppo_par), 1), round(ppo_eval$accuracy, 3),
+              round(ppo_eval$mae, 3), round(ppo_eval$within1, 3), round(ppo_eval$logloss, 3)))
+
+knitr::kable(comparison, caption = "Proportional odds vs partial proportional odds (same data, same measures)")
+
+
+knitr::kable(round(rbind(Proportional = po_final_eval$recall, Partial = ppo_eval$recall), 2),
+             caption = "Recall by obesity level (test data)")
+```
+
+How to read the table:
+
+- **AIC** (lower is better) balances the fit and the number of parameters. The partial model has an AIC of 5079.4 and the proportional odds model 5218.7, so the partial model fits better even with more parameters (35 against 23). The likelihood-ratio test agrees: $G^2$ = 163.36, 12 degrees of freedom, p \< 0.001.
+- **Accuracy** is 38.5% for the partial model and 32.2% for the proportional odds model. Random guessing gives 14.3% and always guessing the most common level gives 16.8%.
+- **Mean error in levels** is 1.06 for the partial model and 1.10 for the proportional odds model, and **within one level** is 71.9% against 71.2%. So the mistakes are about as close to the true level in both models.
+- **Log-loss** (lower is better) is 1.552 for the partial model and 1.602 for the proportional odds model, so the partial model gives a higher probability to the true level.
+- **Recall:** the partial model finds more people in 5 of the 7 levels, and the two models are equal for Overweight_Level_I and Obesity_Type_III. The biggest gains are for Obesity_Type_II (0.51 against 0.36) and Insufficient_Weight (0.47 against 0.32).
+
+## Selected model
+
+**We select the partial proportional odds model.** The reasons are:
+
+1.  It has the lower AIC (5079.4 against 5218.7), the lower log-loss (1.552 against 1.602) and the higher test accuracy (38.5% against 32.2%).
+
+2.  The key assumption of the proportional odds model is **not satisfied** (Brant test and the likelihood-ratio test of the cut-points), while the partial model lets the effects of Age and family history change between cut-points. The likelihood-ratio test shows that this is a real improvement ($G^2$ = 163.36, p \< 0.001).
+
+3.  The proportional odds model is simpler (23 parameters, one odds ratio per variable), but this simplicity comes with an assumption that does not hold, so its odds ratios are only averages.
+
+However, the partial model also has some disadvantages, since it has more parameters, its mistakes are not closer to the true level than the other model, and the effect of family history at the top cut-points is very uncertain.
+
+# Conclusion
+
+- **Many variables are related to the obesity level.** Family history of overweight, age (the effect is curved), FAVC, FCVC, FAF, MTRANS, CAEC, CALC, Gender, NCP and CH2O are significant. SMOKE and TUE were removed because they did not help.
+
+- **Family history has one of the biggest effects, and it gets bigger for heavier levels.** People with a family history of overweight have about 4 times the odds of being above Insufficient_Weight, compared with people without one. This goes up to about 10, then 22, then 22 at the next cut-points. At the last cut-point it is 54.5, but this number is not certain (95% CI from 7.8 to 380.7), because almost nobody in the heaviest levels has no family history. Age matters more at the lower cut-points (1.35 down to 1.16 per year).
+
+- **The proportional odds assumption fails,** so the partial proportional odds model describes the data better ($G^2$ = 163.36, AIC from 5218.7 to 5079.4).
+
+- **Prediction is moderate.** The selected model predicts the exact level for 38.5% of the test people (against 16.8% by always guessing the most common level), and 71.9% are within one level. But more than 6 out of 10 people still get a wrong level.
+
+- **Association, not causation.** The data is observational, so we cannot say that these variables cause a higher obesity level. Moreover, since most of the records are synthetic, the results describe this data set rather than a real population.
+
+- **Answer to the research question:** yes, personal factors, eating habits and physical condition variables are related to the obesity level, and they can be used to predict it moderately well, but not accurately for one person.
+
+# Contribution
+
+**Abrar:** Created and organised the qmd file, updated the research question, prepared the data for modelling, applied the proportional odds model (including the Brant test and AIC selection), wrote the performance function used for both models, wrote some limitations and the AI declaration, and made the final checks. 50%
+
+signature: Abrar Al Shuaili
+
+**Balqis:** Applied the partial proportional odds model (including the likelihood ratio test and its performance), compared the two models and selected the final model, wrote some limitations and the conclusion, applied some final fixes. 50%
+
+signature: Balqis Al Moqbali
+
+## AI Declaration:
+
+We used Claude AI to help us with concepts, wording, formatting and coding, and checking the outputs (all codes have been run by us).
