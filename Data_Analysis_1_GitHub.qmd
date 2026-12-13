@@ -1,0 +1,582 @@
+---
+title: "Age, Family History and Overweight Status"
+author: "Abrar Al Shuaili , Balqis Al Moqbali  "
+format: 
+   revealjs:
+    embed-resources: true
+    scrollable: true
+    smaller: true
+    auto-stretch: false
+editor: visual
+---
+
+# Introduction
+
+## Introduction 
+This project aims to explore the relationship between age, family history and (overweight or obesity) status using the Obesity dataset. We want to know the factors that may affect obesity status.
+
+## Research Questions
+
+The questions we want to answer in this project:
+
+1- Is there an association between age group (<20,20-29, 30 or more) and being overweight or obese? 
+
+2- Is there a relationship between having a positive family history of being overweight and the person being overweight or obese?
+
+# Dataset description
+
+## Data Source
+
+We got the data from UC Irvine Machine Learning Repository.
+
+- <https://archive.ics.uci.edu/dataset/544/estimation+of+obesity+levels+based+on+eating+habits+and+physical+condition>
+(The data set did not have any analysis in the official UC Irvine Machine Learning Repository website and was approved by Dr. Iman)
+
+The data set contains information about the eating habits, physical condition and weight status of people from Mexico, Peru and Colombia, aged 14 to 61. It has **2111 rows (observations)** and
+**17 variables**:
+
+- **Gender** – Male or Female
+- **Age** – age in years
+- **Height** – height in metres
+- **Weight** – weight in kilograms
+- **family_history_with_overweight** – whether a family member has been overweight (yes/no)
+- **FAVC** – frequent consumption of high-calorie food (yes/no)
+- **FCVC** – frequency of vegetable consumption (1–3)
+- **NCP** – number of main meals per day (1–4)
+- **CAEC** – eating between meals (no, Sometimes, Frequently, Always)
+- **SMOKE** – smoker (yes/no)
+- **CH2O** – daily water consumption (1–3)
+- **SCC** – monitors calorie intake (yes/no)
+- **FAF** – physical activity frequency (0–3)
+- **TUE** – time using technology devices (0–2)
+- **CALC** – alcohol consumption (no, Sometimes, Frequently, Always)
+- **MTRANS** – main transportation used (Public_Transportation, Automobile, Walking, Motorbike, Bike)
+- **NObeyesdad** – obesity level (target variable, 7 categories: Insufficient_Weight, Normal_Weight, Overweight_Level_I, Overweight_Level_II, Obesity_Type_I, Obesity_Type_II, Obesity_Type_III).  
+
+The dataset contains **numerical variables** (Age, Height, Weight, FCVC, NCP, CH2O, FAF, TUE) and **categorical variables** (Gender, family_history_with_overweight, FAVC, CAEC, SMOKE, SCC, CALC, MTRANS, NObeyesdad).
+ 
+```{r load-original}
+obesity <- read.csv("ObesityDataSet_raw_and_data_sinthetic.csv",
+                    stringsAsFactors = FALSE)
+dim(obesity)
+```
+ 
+ 
+The manipulated copy (`obesity_manip`) contains artificial errors that we added on purpose. It is **not genuine data**. The original data (`obesity`) was never changed and is going to be used to answer the research questions.
+
+## The reason for creating a manipulated copy
+
+The original dataset has no missing values and no data-entry errors, so there is nothing much to clean. To practice data cleaning, we made a copy of the dataset and added three common data problems to it by hand. We recorded every change (cell, original value, new value), so the manipulation is fully documented and can be reproduced.  
+
+
+## What we added and why
+
+**1. Missing values (10 cells).** We deleted 10 values: Age (3), Height (3), Weight (2), FCVC (1) and CAEC (1).    
+*Why:* Real datasets often have missing values, for example when a participant skips a question.
+
+**2. Outliers (3 values).** We replaced one value in each of three variables with impossible values: Age = 190, Height = 0.45 m and Weight = 760 kg.    
+*Why:* These values are impossible, so they represent data-entry errors, and they allow us to practice detecting and treating outliers.  
+
+**3. Inconsistent category labels (5 cells).** We changed the spelling of some labels: in Gender, 'Female' some became 'FEMALE', and 'Male' became 'male' and 'm'; in CAEC, 'Sometimes' became 'Some times' and 'SOMETIMES'.  
+*Why:* Typing errors like different capital letters, spaces or abbreviations make the same category appear as several different categories.
+
+```{r load-manip}
+obesity_manip <- read.csv("ObesityDataSet_MAINIPULATED.csv",
+                          na.strings = c("", "NA"),
+                          stringsAsFactors = FALSE)
+colSums(is.na(obesity_manip))
+                                     
+```
+
+```{r change-log}
+change_log <- data.frame(
+Type = c(rep("Missing value", 10), rep("Outlier", 3), rep("Inconsistent label", 5)),
+Cell = c("B4","B11","B220","C17","C13","C419","D3","D208","G2","I6",
+"B8","C194","D6", "A3","A5","A11","I14","I15"),
+Variable = c(rep("Age",3), rep("Height",3), rep("Weight",2), "FCVC", "CAEC",
+"Age","Height","Weight", rep("Gender",3), rep("CAEC",2)),
+Original = c(23,22,21, 1.7,1.72,1.77, 56,100, 2, "Sometimes",
+23, 1.83, 89.8, "Female","Male","Male","Sometimes","Sometimes"),
+New = c(rep("NA",10), "190","0.45","760",
+"FEMALE","male","m","Some times","SOMETIMES"))
+
+knitr::kable(change_log,
+caption = "Changes made to the MAINIPULATED copy (not genuine data)")
+```
+
+# Data quality
+
+## Missing values
+```{r dq-missing}
+colSums(is.na(obesity_manip))
+sum(is.na(obesity_manip))
+round(colMeans(is.na(obesity_manip)) * 100, 2) 
+```
+
+
+## Duplicate rows
+```{r dq-duplicates}
+paste("The number of duplicated rows: ", sum(duplicated(obesity_manip)))
+head(obesity_manip[duplicated(obesity_manip), ])
+```
+
+## Inconsistent categories
+
+```{r dq-categories}
+table(obesity_manip$Gender, useNA = "ifany")
+table(obesity_manip$CAEC, useNA = "ifany")
+table(obesity_manip$CALC, useNA = "ifany")
+table(obesity_manip$MTRANS, useNA = "ifany")
+```
+
+## Outliers in Age, Height and Weight
+
+```{r dq-outliers}
+summary(obesity_manip[, c("Age", "Height", "Weight")])
+
+# IQR rule: a value is an outlier if it is outside Q1 - 1.5*IQR or Q3 + 1.5*IQR
+
+iqr_outliers <- function(x) {
+q <- quantile(x, c(0.25, 0.75), na.rm = TRUE)
+IQR <- q[2] - q[1]
+low <- q[1] - 1.5 * IQR
+high <- q[2] + 1.5 * IQR
+
+list(lower = low, upper = high, n = sum(x < low | x > high, na.rm = TRUE))
+}
+lapply(obesity_manip[, c("Age", "Height", "Weight")], iqr_outliers)
+
+# the extreme (impossible) values
+
+obesity_manip[which(obesity_manip$Age > 100 | obesity_manip$Height < 1 |
+obesity_manip$Weight > 300),
+c("Age", "Height", "Weight")]
+
+par(mfrow = c(1, 3))
+boxplot(obesity_manip$Age, main = "Age")
+boxplot(obesity_manip$Height, main = "Height")
+boxplot(obesity_manip$Weight, main = "Weight")
+par(mfrow = c(1, 1))
+``` 
+
+The data quality check of the manipulated copy found the following problems:
+
+- **Missing values:** 10 values are missing in total: Age (3), Height (3), Weight (2), FCVC (1) and CAEC (1). So the number of missing values is small.  
+
+- **Duplicate rows:** 24 rows are exact duplicates. They already exist in the original data set. They need to be removed.  
+
+- **Inconsistent categories:** The same category is written in different ways. In Gender, `Female` also appears as `FEMALE`, and `Male` also appears as `male` and `m`. In CAEC, `Sometimes` also appears as `Some times` and `SOMETIMES`. R treats each spelling as a different category, so these labels must be standardized.
+```{r}
+# values flagged by the IQR rule
+iqr_values <- function(x) {
+  f <- iqr_outliers(x)
+  sort(x[which(x < f$lower | x > f$upper)])
+}
+lapply(obesity_manip[, c("Height", "Weight")], iqr_values)
+```
+
+- **Outliers:** The IQR rule flags 169 values in Age, 2 in Height and 2 in Weight. Most of the Age outliers (168) are real ages between 35 and 61, so they are unusual but possible. In contrast, three values are impossible and are clearly errors: **Age = 190**, **Height = 0.45 m** and **Weight = 760 kg**. The values 1.98 m and 173 kg are also flagged, but they are realistic and should be kept.
+
+
+## Preprocessing
+
+ There are two parts:
+
+1. we clean the **manipulated copy** (`obesity_manip`) and save the result in `obesity_manip_clean`, to practice data cleaning;
+2. we clean the **original data** by removing the duplicate rows and save the result in a new variable, `obesity_clean`.  
+
+### Cleaning the manipulated copy
+
+```{r clean-start}
+obesity_manip_clean <- obesity_manip
+```
+
+#### Standardize the category labels
+
+**Decision:** convert all spellings of the same category to one label. 
+**Why:** `FEMALE`, `male`, `m`, `Some times` and `SOMETIMES` are typing variants of existing categories. If we leave them, R counts them as separate categories and any table or test by Gender or CAEC will be wrong.
+
+```{r clean-labels}
+obesity_manip_clean$Gender <- trimws(tolower(obesity_manip_clean$Gender))
+obesity_manip_clean$Gender[obesity_manip_clean$Gender %in% c("male", "m")] <- "Male"
+obesity_manip_clean$Gender[obesity_manip_clean$Gender %in% "female"] <- "Female"
+
+obesity_manip_clean$CAEC <- trimws(tolower(obesity_manip_clean$CAEC))
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% c("sometimes", "some times")] <- "Sometimes"
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% "frequently"] <- "Frequently"
+obesity_manip_clean$CAEC[obesity_manip_clean$CAEC %in% "always"] <- "Always"
+
+table(obesity_manip_clean$Gender, useNA = "ifany")
+table(obesity_manip_clean$CAEC, useNA = "ifany")
+```
+
+#### Investigate the outliers
+
+**Real outliers (kept).** The IQR rule flags many ages between 35 and 61. These are real people, so they are unusual but possible. 
+**Decision: keep them.** Removing them would delete the older group, and our research question compares age groups including the 30+ group. The values 1.98 m and 173 kg are at the limit but realistic, so we keep them too.
+
+**Impossible values (treated).** Age = 190, Height = 0.45 m and Weight = 760 kg cannot be real. **Decision:** replace them with `NA` and handle them like missing values. **Why:** we do not delete the whole row because only one of its 17 values is wrong, and we would lose the other 16 correct values.
+
+```{r clean-outliers}
+obesity_manip_clean$Age[which(obesity_manip_clean$Age > 100)] <- NA
+obesity_manip_clean$Height[which(obesity_manip_clean$Height < 1)] <- NA
+obesity_manip_clean$Weight[which(obesity_manip_clean$Weight > 300)] <- NA
+
+colSums(is.na(obesity_manip_clean))
+```
+
+#### Handle the missing values
+
+**Decision:** Fill the missing numerical values with the **median** and the missing categorical value with the **mode** (most frequent category).
+
+**Why:**
+
+- The median is not affected by extreme values, so the median is safer than the mean.
+- The mode is the natural choice for a category (CAEC).
+- Only a small amount of values are missing (at most 4 per column), so deleting rows would waste data, and imputing hardly changes the results.
+
+```{r clean-impute}
+for (v in c("Age", "Height", "Weight", "FCVC")) {
+obesity_manip_clean[[v]][is.na(obesity_manip_clean[[v]])] <-
+median(obesity_manip_clean[[v]], na.rm = TRUE)
+}
+
+mode_caec <- names(which.max(table(obesity_manip_clean$CAEC)))
+obesity_manip_clean$CAEC[is.na(obesity_manip_clean$CAEC)] <- mode_caec
+
+sum(is.na(obesity_manip_clean))
+```
+
+#### Compare the cleaned copy with the original
+
+```{r clean-compare}
+changed <- sapply(names(obesity), function(v) {
+a <- obesity_manip_clean[[v]]; b <- obesity[[v]]
+if (is.numeric(a)) sum(abs(a - b) > 1e-6) else sum(a != b)
+})
+changed[changed > 0] # columns where the cleaned copy differs from the original
+
+summary(obesity[, c("Age", "Height", "Weight")])
+summary(obesity_manip_clean[, c("Age", "Height", "Weight")])
+```
+
+The cleaned copy matches the original except for the cells that we filled with a median. All label errors were repaired exactly, and the imputed values are close to the real ones.
+
+#### Remove the duplicate rows
+
+```{r clean-manip-duplicates}
+sum(duplicated(obesity_manip_clean))
+obesity_manip_clean <- obesity_manip_clean[!duplicated(obesity_manip_clean), ]
+nrow(obesity_manip_clean)
+```
+
+### Part B: Cleaning the original data (used for the research questions)
+
+The original dataset contains 24 duplicate rows. A duplicated row counts the same person twice, which would slightly distort the percentages and tests in our research questions. 
+**Decision:** remove them, keeping the first copy of each row. We **do not change the original data**: the result is saved in a new variable, `obesity_clean`, and `obesity` stays exactly as it was read from the file.
+
+```{r clean-original}
+sum(duplicated(obesity)) # duplicates in the original data
+obesity_clean <- obesity[!duplicated(obesity), ]
+
+nrow(obesity) # original
+nrow(obesity_clean) # after removing the duplicates
+```
+
+### Conclusion of the preprocessing
+
+The manipulated copy was cleaned step by step: labels standardised, impossible values and missing values filled, and duplicates removed. We kept the real outliers in Age because they are genuine observations. The research questions (Q1 and Q2) are answered with `obesity_clean`, the original data without duplicate rows. The manipulated copy was used only to demonstrate the cleaning process.
+
+
+## EDA for Q1: which age group is more likely to be overweight?
+
+We use `obesity_clean` (the original data without duplicate rows).
+
+### Definitions
+
+- **Age groups:** (`<20`), (`20-29`) and (`30+`). The groups do not overlap.
+- **Overweight:** a person is classified as overweight if the weight category (`NObeyesdad`) is Overweight Level I or II, or any Obesity type. 
+
+:::{.content-hidden}
+This is equivalent to BMI of 25 or more (the two definitions agree for 99.4% of the rows).
+- **BMI** = Weight / Height^2, added as a new column. 
+:::
+```{r eda-prepare}
+obesity_clean$AgeGroup <- cut(obesity_clean$Age,
+                              breaks = c(-Inf, 20, 30, Inf),
+                              right  = FALSE,
+                              labels = c("<20", "20-29", "30+"))
+
+obesity_clean$BMI <- obesity_clean$Weight / obesity_clean$Height^2
+
+obesity_clean$Overweight <- ifelse(
+  obesity_clean$NObeyesdad %in% c("Overweight_Level_I", "Overweight_Level_II",
+                                  "Obesity_Type_I", "Obesity_Type_II",
+                                  "Obesity_Type_III"),
+  "Yes", "No")
+obesity_clean$Overweight <- factor(obesity_clean$Overweight, levels = c("No", "Yes"))
+
+table(obesity_clean$AgeGroup)
+```
+
+### Table: percentage overweight by age group
+
+```{r eda-table}
+tab  <- table(obesity_clean$AgeGroup, obesity_clean$Overweight)
+prop <- round(prop.table(tab, 1) * 100, 2)
+
+summary_tab <- data.frame(
+  Age_group        = rownames(tab),
+  Total            = as.vector(rowSums(tab)),
+  Overweight       = as.vector(tab[, "Yes"]),
+  Percent_overweight = as.vector(prop[, "Yes"])
+)
+knitr::kable(summary_tab, caption = "Percentage of overweight people in each age group")
+
+# overall percentage
+round(mean(obesity_clean$Overweight == "Yes") * 100, 2)
+```
+
+### Bar chart
+
+```{r eda-barplot}
+bp <- barplot(summary_tab$Percent_overweight,
+              names.arg = summary_tab$Age_group,
+              ylim = c(0, 105),
+              col  = c("#9ecae1", "#4292c6", "#08519c"),
+              xlab = "Age group (years)",
+              ylab = "% overweight",
+              main = "Percentage of overweight people by age group")
+text(bp, summary_tab$Percent_overweight,
+     labels = paste0(summary_tab$Percent_overweight, "%"), pos = 3)
+```
+::: {.content-hidden}
+## Boxplots of BMI and Weight by age group {visibility="hidden"}
+```{r eda-boxplot, fig.width=9, fig.height=4.5}
+par(mfrow = c(1, 2))
+boxplot(BMI ~ AgeGroup, data = obesity_clean,
+        xlab = "Age group (years)", ylab = "BMI", main = "BMI by age group",
+        col = c("#9ecae1", "#4292c6", "#08519c"))
+abline(h = 25, lty = 2, col = "red")     # BMI = 25: overweight threshold
+
+boxplot(Weight ~ AgeGroup, data = obesity_clean,
+        xlab = "Age group (years)", ylab = "Weight (kg)", main = "Weight by age group",
+        col = c("#9ecae1", "#4292c6", "#08519c"))
+par(mfrow = c(1, 1))
+
+data.frame(
+  Age_group     = levels(obesity_clean$AgeGroup),
+  Mean_BMI      = round(tapply(obesity_clean$BMI, obesity_clean$AgeGroup, mean), 2),
+  Median_BMI    = round(tapply(obesity_clean$BMI, obesity_clean$AgeGroup, median), 2),
+  Median_Weight = round(tapply(obesity_clean$Weight, obesity_clean$AgeGroup, median), 2),
+  row.names = NULL)
+```
+
+:::
+
+### Interpretation
+
+The percentage of overweight people increases with age: **48.5%** in the under-20 group (259 of 534), **78.9%** in the 20-29 group (938 of 1189) and **93.7%** in the 30+ group (341 of 364). So the 30+ group is the most likely to be overweight, and the under-20 group is the least likely. The biggest jump is between under 20 and 20-29 (about 30 percentage points); from 20-29 to 30+ the increase is smaller (about 15 points).
+
+
+::: {.content-hidden}
+
+The boxplots show the same pattern. The median BMI is about 24.3 in the under-20 group, which is just below the overweight threshold of 25, while it is about 31.7 (20-29) and 31.2 (30+), well inside the overweight/obese range. The median weight is 65 kg for under 20, 90 kg for 20-29 and 85 kg for 30+. The BMI of the 20-29 and 30+ groups is very similar, but the 30+ group is less spread out (standard deviation 4.8 compared with 8.0), so almost everyone in that group is above 25. The under-20 group has the widest spread and many underweight and normal-weight people.
+::: 
+
+## Inference for Q1: is overweight status related to age group?
+
+We use `obesity_clean` (the original data without duplicate rows) and the same age groups (`<20`, `20-29`, `30+`) and the same definition of overweight as in the EDA. Because both variables are categorical (age group with 3 levels, overweight yes/no), the appropriate test is the **chi-square test of independence**.
+
+### Hypotheses
+
+- $H_0:$ overweight status is independent of age group. The proportion of overweight people is the same in all three age groups (p<20 = p20-29 = p30+).
+- $H_1:$ overweight status depends on age group. At least one age group has a different proportion of overweight people.
+
+We use a significance level of $\alpha = 0.05$.
+
+### Checking the assumptions
+
+```{r inf-assumptions}
+tab <- table(obesity_clean$AgeGroup, obesity_clean$Overweight)
+tab
+
+test <- chisq.test(tab)
+round(test$expected, 1)    
+min(test$expected)         
+```
+
+1. **Categorical variables:** age group and overweight status are both categorical.
+2. **Independent observations:** each row is a different person (the 24 duplicate rows were removed), and each person is in only one age group. (A limitation: about 77% of the data set is synthetic, so some rows are not completely independent of each other, and the results should be interpreted with care.)
+3. **Expected counts of at least 5:** All the expected counts are greater than 5.  So the chi-square test is valid.   
+
+### Chi-square test
+
+```{r inf-test}
+test
+
+# effect size: Cramer's V
+V <- sqrt(as.numeric(test$statistic) / (sum(tab) * (min(dim(tab)) - 1)))
+round(V, 3)
+
+# which cells contribute most: Pearson residuals
+round(test$residuals, 2)
+
+```
+
+### Which age groups differ?
+
+The chi-square test only says that the groups are not all equal. To see which groups differ, we compare the groups in pairs, adjusting the p-values for multiple testing (Holm method), and we also test for a trend with age.
+
+```{r inf-pairwise}
+pairwise.prop.test(tab[, "Yes"], rowSums(tab), p.adjust.method = "holm")
+
+prop.trend.test(tab[, "Yes"], rowSums(tab))
+
+# 95% confidence interval for the % overweight in each age group
+ci <- t(sapply(rownames(tab), function(g) {
+  round(as.numeric(prop.test(tab[g, "Yes"], sum(tab[g, ]))$conf.int) * 100, 1)
+}))
+colnames(ci) <- c("Lower", "Upper")
+ci
+```
+
+### Interpretation
+
+The chi-square test gives $X^2$ = 266.39 with 2 degrees of freedom and a p-value < 2.2e-16 which is less than 0.05. We **reject H0**: there is strong evidence that overweight status is related to age group.
+
+The association is of **medium strength** (Cramér's V = 0.36). The Pearson residuals show where the difference comes from: the under 20 group has fewer overweight people than expected under independence (residual about −6.8 for overweight), while the 30+ group (+4.4) and the 20-29 group (+2.1) have more than expected.
+
+The pairwise comparisons show that **all three age groups differ from each other** (all adjusted p-values are below 0.001), and the confidence intervals of the three groups do not overlap. The trend test is also highly significant ($X^2$ = 250.67, p < 2.2e-16), so the percentage of overweight people increases steadily with age.
+
+**Answer to Q1:** The **30+ group is the most likely to be overweight** (93.7%), followed by the 20-29 group (78.9%), and the under-20 group is the least likely (48.5%). Thus, in this data set, a person aged 30 or more is almost twice as likely to be overweight as a person under 20.
+
+
+
+# EDA for Question 2: Family History of Overweight and being overweight or obese
+
+
+
+## Counts and percentages
+
+
+```{r}
+counts <- table(obesity_clean$family_history_with_overweight,
+                obesity_clean$Overweight,
+                dnn = c("Family history of overweight", "Overweight or obese"))
+
+counts
+
+round(prop.table(counts, margin = 1) * 100, 1)
+```
+
+
+## Overweight status by family history
+
+```{r}
+
+library(ggplot2)
+
+ggplot(obesity_clean, aes(x=family_history_with_overweight, fill=Overweight)) +geom_bar(position="fill") + scale_y_continuous(labels = scales::percent)+ labs(title="Overweight Status by Family History of Overweight",x="Family History of Overweight", y="Percentage of Participants",fill="Overweight or obese") +theme_minimal()
+
+```
+
+## Interpretation of the 100% stacked bar chart 
+
+From the 100% stacked bar chart it appears that from the people with no family history of being overweight about 25.5% are overweight or obese in comparison about 74.5% are not overweight or obese. On the other hand, from the people who have a family history of being overweight around 83.9% of them are considered obese or overweight and 16.1% are not.
+
+This bar chart shows that people with a family history of being overweight are more likely to be overweight or obese themselves but we need further statistical analysis to check that.
+
+
+## Hypotheses  
+We want to test if there is a relationship between having a positive family history of being overweight and being overweight or obese. Since both variables are categorical, we will use the chi-square test to check if the two variables are independent or not.
+
+$H_0:$ Positive family history of being overweight and the person being overweight or obese are independent
+
+vs
+
+$H_1:$ Positive family history of being overweight and the person being overweight or obese are not independent
+
+$\alpha=0.05$
+
+## Assumptions
+
+- The two variables are categorical.
+   - The family history and the status of overweight/obese are categorical.  
+   
+- The observations are independent.  
+  - Each person is counted once and a person's answer does not affect another person's answer.   
+  
+- All expected counts are at least 5. 
+- We will check this using code.  
+
+
+
+
+
+```{r}
+table_ <- table(obesity_clean$family_history_with_overweight,obesity_clean$Overweight, dnn=c("Family History of Overweight","Overweight or Obese"))
+
+chi_test <- chisq.test(table_)
+all(chi_test$expected >=5)
+```
+
+First we check if all the expected counts are \>=5 (The chi-square test's approximation works well only if the expected counts are not too small). Since they are, we can proceed with the chi-square test.
+
+
+
+## Test results
+
+```{r}
+# chi square test 
+chi_test
+
+
+table_
+
+# 95% confidence interval
+prop.test(table_[,"Yes"],rowSums(table_))
+```
+
+## Interpretation
+
+From Pearson's chi-Square with Yates' continuity correction test we got X-squared = 527.46, degrees of freedom = 1, and since the p-value is \< 2.2e-16 which is less than 0.05 we reject $H_0$ and conclude that there is an association between family history of overweight and being overweight or obese.
+
+
+Moreover, the 95% confidence interval is [-0.6339590, -0.5347331].
+We are 95% confident that the percentage of obese or overweight people with a family history of overweight is between 53.5 and 63.4 percentage points higher than people with no family history of being overweight.
+
+:::{.content-hidden}
+About 83.9% of people with family history of overweight are (overweight or obese) compared to 25.5% without.
+
+Since the interval does not contain 0 we can confirm the rejection of $H_0$.  
+:::
+
+This implies that people who have a family history of being overweight are more likely to be overweight or obese but this association does not mean causation since there might be other factors (for example: age, smoking, diet,...) affecting the person's state of being overweight or obese.
+
+
+## Conclusion
+
+- Q1 (Age group and overweight) There is a significant association between age group and being overweight or obese (p<0.001). The percentage overweight increases with age, 
+<20: 48.5%  
+20-29: 78.9%  
+30+: 93.7%  
+
+- Q2 (family history), There is a strong association (p-value is < 2.2e-16) between having a family history of overweight and the person being overweight or obese, a difference of 53.5 to 63.4 percentage points.  
+
+## Limitations
+- 77% of the data was generated synthetically only 23% was collected directly through a web platform. Thus, it was mostly clean. So, we had to make a manipulated copy to apply cleaning techniques.   
+
+- The conclusions we got need more analysis since association does not mean causation other variables like gender,transportation... were not controlled and may have affected the results we got.    
+
+:::{.content-hidden}
+- With a large sample, even small differences give very small p-values, which is why we also report the effect size and the percentages. For people under 20, adult BMI cut-offs are only approximate.
+:::
+
+## Contribution: {visibility="hidden"}
+
+Abrar Al Shuaili (140178), 50%: Question 2 (EDA, inference, interpretation), conclusion, limitations, final formatting and final fixes.
+Balqis Al Moqbali (137289), 50%: Manipulated copy, data quality assessment, preprocessing, Question 1 (EDA, inference, interpretation).
+Signatures: Abrar, Balqis
+## Gen AI declaration: {visibility="hidden"}
+- We used Claude to help us split the parts and draft a timeline, clarify statistical concepts, help debug and improve the code and improving the language of our text. We checked all outputs ourselves and reviewing explanations.   
