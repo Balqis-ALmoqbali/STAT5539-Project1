@@ -1,16 +1,22 @@
-# Obesity Levels: Data Cleaning and Analysis (STAT5539)
 
 Group project at Sultan Qaboos University using the UCI dataset
-"Estimation of obesity levels based on eating habits and physical condition".
 
-## Project goal
-This project explores the relationship between age, family history and
-overweight or obesity status using the Obesity dataset. We want to know
-the factors that may affect obesity status.
+## Project 1
+Goal: explore how age and family history relate to overweight and obesity status.
+Main file: Data_Analysis_1_GitHub.qmd (rendered version: .html)
 
-## My contribution (Balqis Al-Moqbali)
-Data cleaning and preprocessing.
+## Project 2
+Goal: explore the factors related to obesity level, such as age, gender,
+family history, eating habits and physical activity.
+Methods: proportional odds model and partial proportional odds model in R.
 
-## Data source
+## My contribution
+- Project 1: data cleaning and preprocessing in R
+- Project 2: partial proportional odds model, model comparison and interpretation
+
+## Data
 UCI Machine Learning Repository (public dataset):
 https://archive.ics.uci.edu/dataset/544/
+The file ObesityDataSet_MAINIPULATED.csv is a copy with artificial errors
+added on purpose, used only to practise data cleaning.
+
