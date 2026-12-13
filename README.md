@@ -3,7 +3,6 @@ Group project at Sultan Qaboos University using the UCI dataset
 
 ## Project 1
 Goal: explore how age and family history relate to overweight and obesity status.
-Main file: Data_Analysis_1_GitHub.qmd (rendered version: .html)
 
 ## Project 2
 Goal: explore the factors related to obesity level, such as age, gender,
@@ -11,7 +10,7 @@ family history, eating habits and physical activity.
 Methods: proportional odds model and partial proportional odds model in R.
 
 ## My contribution
-- Project 1: data cleaning and preprocessing in R
+- Project 1: practice copy, data quality, cleaning, and Question 1 (age and overweight)
 - Project 2: partial proportional odds model, model comparison and interpretation
 
 ## Data
